@@ -37,11 +37,35 @@ watch(entry, (newValue) => {
 function remove() {
     emit('remove', entry.value.id);
 }
+
+
+function validateTablets() {
+    let value = entry.value.tabletsPerDay;
+    // Ensure value is between 0.25 and 10
+    value = Math.max(0.25, Math.min(10, value));
+    // Round to nearest 0.25
+    value = Math.round(value * 4) / 4;
+    entry.value.tabletsPerDay = value;
+}
+
+function incrementTablets() {
+    if (entry.value.tabletsPerDay < 10) {
+        entry.value.tabletsPerDay = Math.round((entry.value.tabletsPerDay + 0.5) * 4) / 4;
+    }
+}
+
+function decrementTablets() {
+    if (entry.value.tabletsPerDay > 0.25) {
+        entry.value.tabletsPerDay = Math.round((entry.value.tabletsPerDay - 0.5) * 4) / 4;
+    }
+}
+
+
 </script>
 
 <template>
   <div class="border border-gray-200 rounded-lg p-4 bg-gray-50 relative">
-    <h4 class="font-semibold text-gray-700 mb-3">Order {{ index + 1 }}</h4>
+    <h4 class="font-semibold text-blue-600 mb-3">Order {{ index + 1 }}</h4>
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-3">
       <div>
         <label class="block text-sm font-medium text-gray-600">Strength (mg)</label>
@@ -50,8 +74,45 @@ function remove() {
         </select>
       </div>
       <div>
-        <label class="block text-sm font-medium text-gray-600">จำนวนเม็ด/วัน</label>
-        <input type="number" v-model.number="entry.tabletsPerDay" step="0.25" class="mt-1 w-full p-2 border rounded-md">
+        <label class="block text-sm font-medium text-gray-600 text-right mb-1">จำนวนเม็ด/วัน</label>
+        <div class="flex items-center space-x-2">
+          <button 
+            @click="decrementTablets"
+            class="w-10 h-10 flex items-center justify-center border border-gray-300 rounded-lg text-blue-400 bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            :disabled="entry.tabletsPerDay <= 0.25"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+              <path fill-rule="evenodd" d="M3 10a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1z" clip-rule="evenodd" />
+            </svg>
+          </button>
+          
+          <div class="relative flex-1">
+            <input 
+              type="number" 
+              v-model.number="entry.tabletsPerDay" 
+              step="0.25"
+              min="0.25"
+              max="10"
+              class="w-full px-3 py-2 border rounded-lg text-center font-medium text-gray-700"
+              @blur="validateTablets"
+            >
+            <div class="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none">
+              <span class="text-gray-500 text-sm">เม็ด</span>
+            </div>
+          </div>
+          
+          <button 
+            @click="incrementTablets"
+            class="w-10 h-10 flex items-center justify-center border border-gray-300 rounded-lg text-blue-400 bg-gray-800  focus:outline-none focus:ring-2 focus:ring-blue-500"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+              <path fill-rule="evenodd" d="M10 3a1 1 0 011 1v5h5a1 1 0 110 2h-5v5a1 1 0 11-2 0v-5H4a1 1 0 110-2h5V4a1 1 0 011-1z" clip-rule="evenodd" />
+            </svg>
+          </button>
+        </div>
+        <div class="mt-1 text-xs text-gray-500 text-center">
+          กด +/- เพื่อเพิ่ม/ลด 0.5 เม็ด หรือพิมพ์จำนวนโดยตรง
+        </div>
       </div>
     </div>
     <div>
