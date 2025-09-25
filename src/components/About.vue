@@ -18,16 +18,15 @@
         </h2>
         <h2 class="text-xl font-bold text-blue-600 mb-1">
           <a
-            href="https://www.facebook.com/napat.sampatpong"
-            target="_blank"
-            rel="noopener"
             class="text-blue-600 no-underline hover:underline"
           >
             About Developer
           </a>
         </h2>
         <h2 class="text-gray-700 mb-4" >
-            สวัสดีครับ ผม ภก.ณภัทร สัมพัทธ์พงศ์  ผมเป็นเภสัชกรโรงพยาบาลชุมชนแห่งหนึ่งในภาคกลาง ผมเป็นคนที่เบื่อกับงานประจำมากๆ เลยหาอะไรทำไปเรื่อยเปื่อย ผมค่อนข้างชอบการหาอะไรทำเกี่ยวกับโปรเจคด้านเทคโนโลยีและ AI (จริงๆก็ชอบหาอะไรทำไปเรื่อย ถ้าสนใจ 555) ในอนาคต ผมคิดว่า น่าจะมีอีกหลายโปรเจคที่น่าว่าจะทำเพิ่มอยู่ สามารถดูโปรเจคที่ผมเคยทำได้จากข้างล่างนี้ได้เลยครับ
+          <ul>
+            <li>ภก.ณภัทร สัมพัทธ์พงศ์ โรงพยาบาลชัยบาดาล</li>
+          </ul>
         </h2>
         
         <h2 class="text-xl font-bold text-blue-600 mb-1">Other Projects</h2>
