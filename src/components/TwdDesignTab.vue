@@ -1,191 +1,149 @@
 <script setup>
-import { ref,  watch } from 'vue';
+import { computed, ref, watch } from 'vue';
+import { Check, ClipboardList, RotateCcw, Search } from '@lucide/vue';
 import warfarinDatabase from '../assets/Warfarin_DB_from_colab_V2.json';
+import Badge from './ui/Badge.vue';
+import Button from './ui/Button.vue';
+import Card from './ui/Card.vue';
+import CardContent from './ui/CardContent.vue';
+import CardDescription from './ui/CardDescription.vue';
+import CardHeader from './ui/CardHeader.vue';
+import CardTitle from './ui/CardTitle.vue';
 
-// 1. รับ Props จาก App.vue
 const props = defineProps(['originalTWD', 'recommendedTWD']);
-// 2. สร้าง "ตัวแปรของตัวเอง" (Local State)
-//    แล้วกำหนดค่าเริ่มต้นให้มาจาก props ที่ได้รับ
 const localOriginalTWD = ref(props.originalTWD);
 const localTargetTWD = ref(props.recommendedTWD);
-const manualOriginalTWD = ref(props.originalTWD); // เพิ่มตัวแปรนี้สำหรับ v-model
-// 3. สร้าง Watcher เพื่อคอยดูว่าถ้า props จากแม่เปลี่ยน ให้มาอัปเดต "ตัวแปรของตัวเอง"
-watch(() => props.originalTWD, (newVal) => {
-  localOriginalTWD.value = newVal;
-});
-watch(() => props.recommendedTWD, (newVal) => {
-  localTargetTWD.value = newVal;
-});
-// ---- Reactive State ----
- // <-- State ใหม่สำหรับช่อง "ขนาดยาเดิม"
-const targetTWD = ref(null);
 const availableStrengths = ref({ 2: true, 3: true, 5: true });
 const foundRegimens = ref([]);
 const showResult = ref(false);
+const noStrengthSelected = ref(false);
 
-// --- [แก้ไข] ฟังก์ชัน findRegimens ทั้งหมด ---
+watch(() => props.originalTWD, value => { localOriginalTWD.value = value; });
+watch(() => props.recommendedTWD, value => { localTargetTWD.value = value; });
+watch(availableStrengths, () => { if (showResult.value) findRegimens(); }, { deep: true });
+
 function findRegimens() {
-  const twd = parseFloat(localTargetTWD.value);
-  if (isNaN(twd)) {
+  const value = localTargetTWD.value;
+  const twd = value === null || value === '' ? NaN : Number(value);
+  noStrengthSelected.value = false;
+
+  if (!Number.isFinite(twd) || twd < 0 || twd > 70) {
     foundRegimens.value = [];
     showResult.value = true;
     return;
   }
 
-  const selectedStrengths = Object.keys(availableStrengths.value)
-                                .filter(strength => availableStrengths.value[strength])
-                                .map(Number);
-
+  const selectedStrengths = Object.keys(availableStrengths.value).filter(strength => availableStrengths.value[strength]).map(Number);
   if (selectedStrengths.length === 0) {
-    foundRegimens.value = 'no_strength_selected';
+    foundRegimens.value = [];
+    noStrengthSelected.value = true;
     showResult.value = true;
     return;
   }
 
-  // ** Logic ใหม่ที่ถูกต้องตามหลัก Subset **
-  const results = warfarinDatabase.filter(regimen => {
-    const isTwdMatch = regimen.TWD === twd;
-    if (!isTwdMatch) {
-      return false; // ถ้า TWD ไม่ตรง ตัดออกได้เลย
-    }
-
-    // ตรวจสอบว่ายาที่ต้องใช้ใน Regimen นี้ (regimen.AvailableStrengths)
-    // เป็น Subset ของยาที่ผู้ใช้เลือก (selectedStrengths) หรือไม่
-    // every() จะคืนค่า true ก็ต่อเมื่อ "ทุกตัว" ใน regimen.AvailableStrengths
-    // สามารถหาเจอได้ใน selectedStrengths
-    const isSubset = regimen.AvailableStrengths.every(requiredStrength =>
-      selectedStrengths.includes(requiredStrength)
-    );
-
-    return isSubset;
-  });
-
-  foundRegimens.value = results;
+  foundRegimens.value = warfarinDatabase.filter(regimen => (
+    regimen.TWD === twd && regimen.AvailableStrengths.every(strength => selectedStrengths.includes(strength))
+  ));
   showResult.value = true;
 }
 
-
 function resetForm() {
-  localOriginalTWD.value = null; // เคลียร์ local state
-  localTargetTWD.value = null;   // เคลียร์ local state
-  manualOriginalTWD.value = null; // เคลียร์ช่องขนาดยาเดิม
-  showResult.value = false;
+  localOriginalTWD.value = null;
+  localTargetTWD.value = null;
   foundRegimens.value = [];
+  noStrengthSelected.value = false;
+  showResult.value = false;
   availableStrengths.value = { 2: true, 3: true, 5: true };
 }
 
-
-// 5. Computed Property ก็จะทำงานกับ "ตัวแปรของตัวเอง" เช่นกัน
-import { computed } from 'vue'; // เพิ่มกลับเข้ามา
 const percentChangeText = computed(() => {
-  const original = parseFloat(localOriginalTWD.value);
-  const target = parseFloat(localTargetTWD.value);
-
-  if (!isNaN(original) && !isNaN(target) && original > 0) {
-    const change = ((target - original) / original) * 100;
-    const direction = change >= 0 ? 'เพิ่มขึ้น' : 'ลดลง';
-    return `(${direction} ${Math.abs(change).toFixed(1)}%)`;
-  }
-  return '';
+  const original = Number(localOriginalTWD.value);
+  const target = Number(localTargetTWD.value);
+  if (!Number.isFinite(original) || !Number.isFinite(target) || original <= 0) return '';
+  const change = ((target - original) / original) * 100;
+  return `${change >= 0 ? 'increase' : 'decrease'} ${Math.abs(change).toFixed(1)}%`;
 });
 
 const resultTitle = computed(() => {
-  if (foundRegimens.value === 'no_strength_selected') return 'กรุณาเลือกความแรงยาอย่างน้อย 1 อย่าง';
-  if (foundRegimens.value.length > 0) {
-    return `พบ ${foundRegimens.value.length} รูปแบบการจัดยาสำหรับ TWD ${localTargetTWD.value} mg ${percentChangeText.value}`;
-  }
-  return `ไม่พบรูปแบบการจัดยาสำหรับ TWD ${targetTWD.value} mg`;
+  if (noStrengthSelected.value) return 'Please select at least one tablet strength.';
+  if (foundRegimens.value.length > 0) return `${foundRegimens.value.length} regimen options for TWD ${localTargetTWD.value} mg`;
+  return `No regimen found for TWD ${localTargetTWD.value ?? '—'} mg`;
 });
 
- const resultType = computed(() => {
-   if (foundRegimens.value === 'no_strength_selected') return 'warning';
-   return foundRegimens.value.length > 0 ? 'success' : 'danger';
-});
-
-const alertClasses = computed(() => {
-  return {
-    'bg-green-100 border-green-500 text-green-700': resultType.value === 'success',
-    'bg-yellow-100 border-yellow-500 text-yellow-700': resultType.value === 'warning',
-    'bg-red-100 border-red-500 text-red-700': resultType.value === 'danger',
-  };
-});
+const resultType = computed(() => noStrengthSelected.value ? 'warning' : foundRegimens.value.length > 0 ? 'success' : 'danger');
 </script>
 
 <template>
-  <div>
-    <div class="flex gap-2"><h2 class="text-xl font-bold text-blue-600 mb-4">TWD Design</h2> <h3 class="text-xl font-light text-gray-500 mb-4" >Available 3-70 mg</h3></div>
-
-    <div class="mb-6">
-      <label class="block text-sm font-medium text-gray-500 mb-2">Available Strength</label>
-       <div class="flex items-center gap-4 sm:gap-6">
-            <label v-for="strength in [2, 3, 5]" :key="strength" class="flex items-center space-x-2 cursor-pointer">
-                <input 
-                  type="checkbox"
-                  :id="'w' + strength"
-                  v-model="availableStrengths[strength]"
-                  class="h-5 w-5 rounded border-gray-300 text-blue-600 accent-blue-600 focus:ring-blue-500"
-                />
-                <span class="text-gray-700">{{ strength }} mg</span>
-            </label>
-        </div>
-    </div>
-
-    <div class="space-y-4">
-        <div>
-            <label for="manualOriginalTWD" class="block text-sm font-bold text-gray-700">TWD เดิม (mg/wk)</label>
-            <input
-                type="number"
-                id="manualOriginalTWD"
-                v-model="localOriginalTWD"
-                class="mt-1 block w-full px-3 py-2 bg-white border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500"
-                placeholder="กรอกขนาดยาเดิม"
-                step="0.5"
-            />
+  <div class="flex flex-col gap-6">
+    <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+      <div class="flex items-start gap-3">
+        <div class="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+          <ClipboardList :size="22" aria-hidden="true" />
         </div>
         <div>
-            <label for="targetTWD" class="block text-sm font-bold text-gray-700">TWD ที่ต้องการ (mg/wk)</label>
-            <input
-                type="number"
-                id="targetTWD"
-                v-model="localTargetTWD"
-                @keyup.enter="findRegimens"
-                class="mt-1 block w-full px-3 py-2 bg-white border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500"
-                placeholder="กรอกขนาดยาใหม่ที่แนะนำ"
-                step="0.5"
-            />
-        </div>
-    </div>
-
-    <div class="flex items-center justify-center gap-4 mt-6">
-      <button @click="resetForm" class="px-6 py-2 border border-gray-300 text-gray-700 rounded-md hover:bg-gray-50">Reset</button>
-      <button @click="findRegimens" class="px-6 py-2 border border-transparent text-white bg-blue-600 rounded-md shadow-sm hover:bg-blue-700">Calculate</button>
-    </div>
-
-    <Transition name="fade">
-      <div v-if="showResult" class="mt-6">
-        <div class="p-4 border-l-4 rounded-r-lg mb-4" :class="alertClasses" role="alert">
-            <p class="font-bold">{{ resultTitle }}</p>
-        </div>
-        <div v-if="foundRegimens.length > 0" class="space-y-4">
-          <div v-for="(regimen, index) in foundRegimens" :key="index" class="border border-gray-200 rounded-lg p-4 bg-gray-50">
-            <h4 class="font-bold text-gray-800 mb-2">Regimen #{{ index + 1 }}</h4>
-            <ul class="list-disc list-inside text-gray-600 space-y-1">
-              <li v-if="regimen.Warfarin_2_mg && availableStrengths[2]"><strong>Warfarin 2 mg:</strong> {{ regimen.Warfarin_2_mg }}</li>
-              <li v-if="regimen.Warfarin_3_mg && availableStrengths[3]"><strong>Warfarin 3 mg:</strong> {{ regimen.Warfarin_3_mg }}</li>
-              <li v-if="regimen.Warfarin_5_mg && availableStrengths[5]"><strong>Warfarin 5 mg:</strong> {{ regimen.Warfarin_5_mg }}</li>
-            </ul>
-          </div>
+          <h2 class="text-2xl font-extrabold tracking-tight">TWD design</h2>
+          <p class="mt-1 text-sm text-muted-foreground">Find a practical tablet combination for the target weekly dose.</p>
         </div>
       </div>
+      <Badge variant="outline">Available 3-70 mg</Badge>
+    </div>
+
+    <Card>
+      <CardHeader>
+        <CardTitle>Target weekly dose</CardTitle>
+        <CardDescription>Use the recommended value from Dosing or enter a target manually.</CardDescription>
+      </CardHeader>
+      <CardContent class="flex flex-col gap-5">
+        <div class="grid gap-4 sm:grid-cols-2">
+          <label class="flex flex-col gap-2 text-sm font-semibold">
+            Original TWD (mg/wk)
+            <input v-model="localOriginalTWD" type="number" min="0" max="70" step="0.5" class="min-h-11 rounded-xl border border-input bg-card px-3 shadow-sm" placeholder="Optional" />
+          </label>
+          <label class="flex flex-col gap-2 text-sm font-semibold">
+            Target TWD (mg/wk)
+            <input v-model="localTargetTWD" type="number" min="0" max="70" step="0.5" class="min-h-11 rounded-xl border border-input bg-card px-3 shadow-sm" placeholder="Enter target dose" @keyup.enter="findRegimens" />
+          </label>
+        </div>
+
+        <fieldset>
+          <legend class="mb-3 text-sm font-semibold">Available tablet strengths</legend>
+          <div class="flex flex-wrap gap-2">
+            <label v-for="strength in [2, 3, 5]" :key="strength" class="cursor-pointer">
+              <input v-model="availableStrengths[strength]" type="checkbox" class="peer sr-only" />
+              <span class="flex min-h-10 items-center gap-2 rounded-xl border border-border px-3 text-sm font-semibold text-muted-foreground transition-colors peer-checked:border-primary peer-checked:bg-primary peer-checked:text-primary-foreground"><Check :size="15" aria-hidden="true" /> {{ strength }} mg</span>
+            </label>
+          </div>
+        </fieldset>
+
+        <div class="flex flex-wrap justify-end gap-2">
+          <Button variant="outline" @click="resetForm"><RotateCcw :size="16" aria-hidden="true" /> Reset</Button>
+          <Button @click="findRegimens"><Search :size="16" aria-hidden="true" /> Find regimens</Button>
+        </div>
+      </CardContent>
+    </Card>
+
+    <Transition name="fade">
+      <Card v-if="showResult">
+        <CardHeader>
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <CardTitle>{{ resultTitle }}</CardTitle>
+            <Badge :variant="resultType">{{ percentChangeText || 'Result' }}</Badge>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <div v-if="foundRegimens.length > 0" class="grid gap-3 md:grid-cols-2">
+            <div v-for="(regimen, index) in foundRegimens" :key="`${regimen.TWD}-${index}`" class="rounded-xl border border-border bg-muted/40 p-4">
+              <p class="font-bold text-primary">Regimen {{ index + 1 }}</p>
+              <ul class="mt-3 flex flex-col gap-2 text-sm text-muted-foreground">
+                <li v-if="regimen.Warfarin_2_mg && availableStrengths[2]"><strong class="text-foreground">2 mg:</strong> {{ regimen.Warfarin_2_mg }}</li>
+                <li v-if="regimen.Warfarin_3_mg && availableStrengths[3]"><strong class="text-foreground">3 mg:</strong> {{ regimen.Warfarin_3_mg }}</li>
+                <li v-if="regimen.Warfarin_5_mg && availableStrengths[5]"><strong class="text-foreground">5 mg:</strong> {{ regimen.Warfarin_5_mg }}</li>
+              </ul>
+            </div>
+          </div>
+          <p v-else class="rounded-xl border border-dashed border-border bg-muted/40 p-5 text-sm text-muted-foreground">Try another target dose or enable more tablet strengths.</p>
+        </CardContent>
+      </Card>
     </Transition>
   </div>
 </template>
-
-<style scoped>
-.fade-enter-active, .fade-leave-active {
-  transition: opacity 0.5s ease;
-}
-.fade-enter-from, .fade-leave-to {
-  opacity: 0;
-}
-</style>

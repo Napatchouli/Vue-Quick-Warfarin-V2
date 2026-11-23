@@ -1,351 +1,220 @@
 <script setup>
-import { ref, computed, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
+import { AlertTriangle, Calculator, Pill, RotateCcw, ShieldAlert } from '@lucide/vue';
 import warfarinDatabase from '../assets/Warfarin_DB_from_colab_V2.json';
+import { calculateDoseAdjustment, validateDosingInput } from '../utils/warfarin.js';
+import Alert from './ui/Alert.vue';
+import AlertDescription from './ui/AlertDescription.vue';
+import AlertTitle from './ui/AlertTitle.vue';
+import Badge from './ui/Badge.vue';
+import Button from './ui/Button.vue';
+import Card from './ui/Card.vue';
+import CardContent from './ui/CardContent.vue';
+import CardDescription from './ui/CardDescription.vue';
+import CardHeader from './ui/CardHeader.vue';
+import CardTitle from './ui/CardTitle.vue';
 
-const props = defineProps(['originalTWD', 'recommendedTWD']);
-const emit = defineEmits(['update:originalTWD', 'update:recommendedTWD']);
-
+const emit = defineEmits(['update-shared-twds']);
 const currentINR = ref(2.5);
 const totalWarfarin = ref(21);
 const resultMessage = ref('');
 const resultType = ref('info');
 const showResult = ref(true);
+const majorBleeding = ref(false);
 const availableStrengths = ref({ 2: true, 3: true, 5: true });
 const foundRegimens = ref([]);
 
+watch([currentINR, totalWarfarin, majorBleeding], recalculate, { immediate: true });
+watch(availableStrengths, recalculate, { deep: true });
 
+function recalculate() {
+  if (currentINR.value === null && totalWarfarin.value === null) return;
+  calculateInrDosing();
+}
 
-// Watch for changes in INR or totalWarfarin to auto-calculate
-watch([currentINR, totalWarfarin], () => {
-  if (currentINR.value && totalWarfarin.value) {
-    calculateInrDosing();
-  }
-}, { immediate: true });
-
-// Calculate adjusted dose based on percentage
-const adjustedDose = computed(() => {
-  if (!totalWarfarin.value) return null;
-  const adjustedValue = totalWarfarin.value * (1 + adjustmentPercentage.value / 100);
-  return Math.round(adjustedValue * 2) / 2;
-});
-
-function findMatchingRegimens(minDose, maxDose) {
-  const selectedStrengths = Object.keys(availableStrengths.value)
+function getSelectedStrengths() {
+  return Object.keys(availableStrengths.value)
     .filter(strength => availableStrengths.value[strength])
     .map(Number);
+}
 
-  if (selectedStrengths.length === 0) {
-    return [];
-  }
+function findMatchingRegimens(minDose, maxDose, targetDose) {
+  const selectedStrengths = getSelectedStrengths();
+  if (selectedStrengths.length === 0 || targetDose === undefined) return [];
 
-  // Find all matches within the range (including ±0.5 mg tolerance)
-  return warfarinDatabase.filter(regimen => {
-    const isWithinRange = regimen.TWD >= minDose - 0.5 && regimen.TWD <= maxDose + 0.5;
-    if (!isWithinRange) return false;
-    return regimen.AvailableStrengths.every(strength => selectedStrengths.includes(strength));
-  });
+  return warfarinDatabase
+    .filter(regimen => {
+      const inRange = regimen.TWD >= minDose - 0.5 && regimen.TWD <= maxDose + 0.5;
+      return inRange && regimen.AvailableStrengths.every(strength => selectedStrengths.includes(strength));
+    })
+    .sort((a, b) => Math.abs(a.TWD - targetDose) - Math.abs(b.TWD - targetDose));
 }
 
 function calculateInrDosing() {
-  const inr = parseFloat(currentINR.value);
-  const twd = parseFloat(totalWarfarin.value);
-
-  if (isNaN(inr) || isNaN(twd)) {
-    resultMessage.value = 'กรุณากรอกข้อมูล INR และขนาดยาต่อสัปดาห์ให้ถูกต้อง';
+  const input = validateDosingInput(currentINR.value, totalWarfarin.value);
+  if (!input) {
+    foundRegimens.value = [];
+    resultMessage.value = 'Please enter an INR from 0.5 to 10 and a weekly dose from 0 to 70 mg.';
     resultType.value = 'danger';
     showResult.value = true;
+    emit('update-shared-twds', { originalTWD: null, recommendedTWD: null });
     return;
   }
 
-  // ---- [โค้ดที่แก้ไข] เพิ่ม 2 บรรทัดนี้กลับเข้ามา ----
-  let message = '';
-  let alertType = 'info';
-  // ---------------------------------------------
+  const { inr, twd } = input;
+  foundRegimens.value = [];
 
-  let newDose_1 = twd;
-  let newDose_2 = twd;
-
-  // --- Logic การคำนวณ (เหมือนเดิม) ---
-  if (inr < 1.5) {
-    newDose_1 = twd * 1.10;
-    newDose_2 = twd * 1.20;
-    message = '<strong>Low INR detected!</strong> แนะนำให้เพิ่มขนาดยาต่อสัปดาห์ 10-20%.';
-    alertType = 'warning';
-  } else if (inr >= 1.5 && inr < 2.0) {
-    newDose_1 = twd * 1.05;
-    newDose_2 = twd * 1.10;
-    message = '<strong>INR below target range.</strong> แนะนำให้เพิ่มขนาดยาต่อสัปดาห์ 5-10%.';
-    alertType = 'warning';
-  } else if (inr >= 2.0 && inr <= 3.0) {
-    message = '<strong>INR within target range.</strong> ให้ใช้ขนาดยาเดิมต่อไป';
-    alertType = 'success';
-  } else if (inr > 3.0 && inr < 4.0) {
-    newDose_1 = twd * 0.95;
-    newDose_2 = twd * 0.90;
-    message = '<strong>INR slightly elevated.</strong> แนะนำให้ลดขนาดยาต่อสัปดาห์ 5-10%.';
-    alertType = 'warning';
-  } else if (inr >= 4.0 && inr < 5.0) {
-    newDose_1 = twd * 0.90;
-    message = '<strong>High INR detected!</strong> แนะนำให้งดยา 1 วัน จากนั้นลดขนาดยาต่อสัปดาห์ลง 10%.';
-    alertType = 'danger';
-    newDose_2 = 0;
-  } else if (inr >= 5.0 && inr < 9.0) {
-    message = '<strong>Critical INR level!</strong> แนะนำให้งดยา 1-2 วัน และพิจารณาให้ Vitamin K1 1 mg ชนิดรับประทาน';
-    alertType = 'danger';
-  } else if (inr >= 9.0) {
-    message = '<strong>Severe INR elevation!</strong> แนะนำให้ Vitamin K1 5-10 mg ชนิดรับประทาน';
-    alertType = 'danger';
+  if (majorBleeding.value) {
+    resultMessage.value = '<strong>Major bleeding requires urgent management.</strong> Follow the major-bleeding protocol: Vitamin K1 10 mg IV plus FFP, with repeat Vitamin K1 every 12 hours if needed.';
+    resultType.value = 'danger';
+    showResult.value = true;
+    emit('update-shared-twds', { originalTWD: twd, recommendedTWD: null });
+    return;
   }
 
-  newDose_1 = Math.round(newDose_1 * 2) / 2;
-  newDose_2 = Math.round(newDose_2 * 2) / 2;
+  const adjustment = calculateDoseAdjustment(inr, twd);
+  const messages = {
+    low: ['Low INR detected.', 'Increase weekly dose by 10-20%.', 'warning'],
+    'below-range': ['INR below target range.', 'Increase weekly dose by 5-10%.', 'warning'],
+    'in-range': ['INR within target range.', 'Continue the current dose.', 'success'],
+    'slightly-high': ['INR slightly elevated.', 'Reduce weekly dose by 5-10%.', 'warning'],
+    high: ['High INR detected.', 'Hold for 1 day, then reduce weekly dose by 10%.', 'danger'],
+    critical: ['Critical INR level.', 'Hold 1-2 doses and consider Vitamin K1 1 mg orally.', 'danger'],
+    severe: ['Severe INR elevation.', 'Consider Vitamin K1 5-10 mg orally under urgent clinical guidance.', 'danger'],
+  };
+  const [title, guidance, alertType] = messages[adjustment.action];
+  resultType.value = alertType;
 
-  let resultHTML = `<p>${message}</p>`;
-  resultHTML += `<p><strong>ขนาดยาเดิมต่อสัปดาห์:</strong> ${twd} mg</p>`;
+  let resultHTML = `<strong>${title}</strong> ${guidance}`;
+  resultHTML += `<p class="mt-2">Current weekly dose: <strong>${twd} mg</strong></p>`;
 
-  let targetDose;
-  if ((inr < 2.0 && inr > 0) || (inr > 3.0 && inr < 4.0)) {
-    const dose1_text = (inr < 2.0) ? newDose_1 : newDose_2;
-    const dose2_text = (inr < 2.0) ? newDose_2 : newDose_1;
-    targetDose = dose1_text;
-    resultHTML += `<p><strong>ขนาดยาใหม่ที่แนะนำ:</strong> ${dose1_text} - ${dose2_text} mg</p>`;
-  } else if (inr >= 4.0 && inr < 5.0) {
-    targetDose = newDose_1;
-    resultHTML += `<p><strong>ขนาดยาใหม่ที่แนะนำ:</strong> ${newDose_1} mg</p>`;
+  if (adjustment.targetDose !== undefined) {
+    const rangeText = adjustment.minDose === adjustment.maxDose
+      ? `${adjustment.targetDose} mg`
+      : `${adjustment.minDose} - ${adjustment.maxDose} mg`;
+    resultHTML += `<p>Suggested weekly dose: <strong>${rangeText}</strong></p>`;
+    foundRegimens.value = findMatchingRegimens(adjustment.minDose, adjustment.maxDose, adjustment.targetDose);
   }
 
-  // Find matching regimens within the recommended range
-  let minDose = targetDose;
-  let maxDose = targetDose;
-  
-  // If there's a range (e.g., from INR < 2.0 or > 3.0 cases)
-  if ((inr < 2.0 && inr > 0) || (inr > 3.0 && inr < 4.0)) {
-    minDose = Math.min(newDose_1, newDose_2);
-    maxDose = Math.max(newDose_1, newDose_2);
+  if (adjustment.targetDose !== undefined && getSelectedStrengths().length === 0) {
+    resultHTML += '<p class="mt-2"><strong>Select at least one available tablet strength to see regimens.</strong></p>';
   }
-
-  if (targetDose) {
-    foundRegimens.value = warfarinDatabase.filter(regimen => {
-      const selectedStrengths = Object.keys(availableStrengths.value)
-        .filter(strength => availableStrengths.value[strength])
-        .map(Number);
-      
-      if (selectedStrengths.length === 0) return false;
-      
-      const isWithinRange = regimen.TWD >= minDose - 0.5 && regimen.TWD <= maxDose + 0.5;
-      return isWithinRange && regimen.AvailableStrengths.every(strength => selectedStrengths.includes(strength));
-    });
-
-    // Sort regimens by proximity to target dose
-    foundRegimens.value.sort((a, b) => Math.abs(a.TWD - targetDose) - Math.abs(b.TWD - targetDose));
-
-    // Clear previous regimens if no target dose
-    if (!targetDose) {
-      foundRegimens.value = [];
-    }
-  }
-
-  emit('update-shared-twds', {
-    originalTWD: twd,
-    recommendedTWD: newDose_1
-  });
 
   resultMessage.value = resultHTML;
-  resultType.value = alertType;
   showResult.value = true;
+  emit('update-shared-twds', { originalTWD: twd, recommendedTWD: adjustment.recommendedTWD });
 }
 
 function resetForm() {
-    currentINR.value = null;
-    totalWarfarin.value = null;
-    showResult.value = false;
-    foundRegimens.value = [];
-    availableStrengths.value = { 2: true, 3: true, 5: true };
-    emit('update-shared-twds', {
-        originalTWD: null,
-        recommendedTWD: null
-    });
+  currentINR.value = null;
+  totalWarfarin.value = null;
+  majorBleeding.value = false;
+  showResult.value = false;
+  foundRegimens.value = [];
+  availableStrengths.value = { 2: true, 3: true, 5: true };
+  emit('update-shared-twds', { originalTWD: null, recommendedTWD: null });
 }
 
 const calculatePercentChange = (regimenTWD, originalTWD) => {
+  if (!Number.isFinite(Number(originalTWD)) || Number(originalTWD) === 0) return 'n/a';
   const percentChange = (regimenTWD / originalTWD) * 100;
-  if (percentChange > 100) {
-    return '+' + parseFloat(percentChange - 100).toFixed(2);
-  } else {
-    return '-' + parseFloat(100 - percentChange).toFixed(2);
-  }
+  return percentChange > 100
+    ? `+${(percentChange - 100).toFixed(2)}`
+    : `-${(100 - percentChange).toFixed(2)}`;
 };
 
-
-
-// Function to find regimens within a dose range
-const findRegimensInRange = (minDose, maxDose, targetDose) => {
-  const selectedStrengths = Object.keys(availableStrengths.value)
-    .filter(strength => availableStrengths.value[strength])
-    .map(Number);
-
-  if (selectedStrengths.length === 0) return [];
-
-  const matches = warfarinDatabase.filter(regimen => {
-    const isWithinRange = regimen.TWD >= minDose - 0.5 && regimen.TWD <= maxDose + 0.5;
-    return isWithinRange && regimen.AvailableStrengths.every(strength => selectedStrengths.includes(strength));
-  });
-
-  // Sort by proximity to target dose
-  return matches.sort((a, b) => Math.abs(a.TWD - targetDose) - Math.abs(b.TWD - targetDose));
-};
-
-const alertClasses = computed(() => {
-  return {
-    'bg-blue-100 border-blue-500 text-blue-700': resultType.value === 'info',
-    'bg-green-100 border-green-500 text-green-700': resultType.value === 'success',
-    'bg-yellow-100 border-yellow-500 text-yellow-700': resultType.value === 'warning',
-    'bg-red-100 border-red-500 text-red-700': resultType.value === 'danger',
-  };
-});
+const selectedStrengthSummary = computed(() => getSelectedStrengths().join(', ') || 'None');
 </script>
 
 <template>
-  <div>
-    <div class="flex gap-2">
-      <h2 class="text-xl font-bold text-blue-600 mb-4">Dosing Calculator</h2>
-      <h3 class="text-xl font-light text-gray-500 mb-4">Available 3-70 mg</h3>
+  <div class="flex flex-col gap-6">
+    <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+      <div class="flex items-start gap-3">
+        <div class="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+          <Calculator :size="22" aria-hidden="true" />
+        </div>
+        <div>
+          <h2 class="text-2xl font-extrabold tracking-tight">Dosing calculator</h2>
+          <p class="mt-1 text-sm text-muted-foreground">Adjust total weekly dose from the current INR.</p>
+        </div>
+      </div>
+      <Badge variant="outline">Available 3-70 mg</Badge>
     </div>
 
-    <div class="mb-6">
-      <label class="block text-sm font-medium text-gray-500 mb-2">Available Strength</label>
-      <div class="flex items-center gap-4 sm:gap-6">
-        <label v-for="strength in [2, 3, 5]" :key="strength" class="flex items-center space-x-2 cursor-pointer">
-          <input 
-            type="checkbox"
-            :id="'w' + strength"
-            v-model="availableStrengths[strength]"
-            class="h-5 w-5 rounded border-gray-300 text-blue-600 accent-blue-600 focus:ring-blue-500"
-          />
-          <span class="text-gray-700">{{ strength }} mg</span>
+    <Card>
+      <CardHeader>
+        <CardTitle>Inputs</CardTitle>
+        <CardDescription>Enter the current result and the patient’s weekly warfarin dose.</CardDescription>
+      </CardHeader>
+      <CardContent class="flex flex-col gap-5">
+        <fieldset>
+          <legend class="mb-3 text-sm font-semibold">Available tablet strengths</legend>
+          <div class="flex flex-wrap gap-2">
+            <label v-for="strength in [2, 3, 5]" :key="strength" class="cursor-pointer">
+              <input v-model="availableStrengths[strength]" type="checkbox" class="peer sr-only" />
+              <span class="flex min-h-10 items-center gap-2 rounded-xl border border-border px-3 text-sm font-semibold text-muted-foreground transition-colors peer-checked:border-primary peer-checked:bg-primary peer-checked:text-primary-foreground">
+                <Pill :size="16" aria-hidden="true" /> {{ strength }} mg
+              </span>
+            </label>
+          </div>
+          <p class="mt-2 text-xs text-muted-foreground">Selected: {{ selectedStrengthSummary }} mg</p>
+        </fieldset>
+
+        <label class="flex items-start gap-3 rounded-2xl border border-destructive/25 bg-destructive/5 p-4 text-sm">
+          <input v-model="majorBleeding" type="checkbox" class="mt-1 size-5 accent-[var(--destructive)]" />
+          <span><strong class="text-destructive">Major bleeding present</strong><span class="mt-1 block text-muted-foreground">Show urgent management only and suppress dose-regimen suggestions.</span></span>
         </label>
-      </div>
-    </div>
 
-    <div class="space-y-6">
-      <div>
-        <div class="flex justify-between items-center mb-2">
-          <label for="currentINR" class="block text-sm font-medium text-gray-700">Current INR</label>
-          <input
-            type="number"
-            v-model.number="currentINR"
-            class="w-24 px-3 py-1 text-right font-bold text-white bg-blue-500 border rounded-md focus:outline-none focus:ring-1 focus:ring-blue-500"
-            min="0.5"
-            max="10"
-            step="0.1"
-          />
+        <div class="grid gap-5 md:grid-cols-2">
+          <label class="flex flex-col gap-2 text-sm font-semibold">
+            Current INR
+            <input v-model.number="currentINR" type="number" min="0.5" max="10" step="0.1" class="min-h-11 rounded-xl border border-input bg-card px-3 font-bold shadow-sm" @input="currentINR = Number(currentINR).toFixed(2)" />
+            <input v-model.number="currentINR" type="range" min="0.5" max="10" step="0.1" class="accent-[var(--primary)]" aria-label="Current INR slider" />
+            <span class="flex justify-between text-xs font-normal text-muted-foreground"><span>0.5</span><span>5.0</span><span>10.0</span></span>
+          </label>
+          <label class="flex flex-col gap-2 text-sm font-semibold">
+            Total warfarin (mg/wk)
+            <input v-model.number="totalWarfarin" type="number" min="0" max="70" step="0.5" class="min-h-11 rounded-xl border border-input bg-card px-3 font-bold shadow-sm" />
+            <input v-model.number="totalWarfarin" type="range" min="0" max="70" step="0.5" class="accent-[var(--primary)]" aria-label="Total weekly warfarin slider" />
+            <span class="flex justify-between text-xs font-normal text-muted-foreground"><span>0 mg</span><span>35 mg</span><span>70 mg</span></span>
+          </label>
         </div>
-        <input
-          type="range"
-          id="currentINR"
-          v-model.number="currentINR"
-          min="0.5"
-          max="10"
-          step="0.1"
-          class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-blue-600"
-          @input="currentINR = Number(currentINR).toFixed(2)"
-        />
-        <div class="flex justify-between text-xs text-gray-500 mt-1">
-          <span>0.5</span>
-          <span>5.0</span>
-          <span>10.0</span>
-        </div>
-      </div>
 
-      <div>
-        <div class="flex justify-between items-center mb-2">
-          <label for="totalWarfarin" class="block text-sm font-medium text-gray-700">Total Warfarin (mg/wk)</label>
-          <input
-            type="number"
-            v-model.number="totalWarfarin"
-            class="w-24 px-3 py-1 text-right font-bold text-white bg-blue-500 border rounded-md focus:outline-none focus:ring-1 focus:ring-blue-500"
-            min="0"
-            max="70"
-            step="0.5"
-          />
+        <div class="flex justify-end">
+          <Button variant="outline" @click="resetForm"><RotateCcw :size="16" aria-hidden="true" /> Reset</Button>
         </div>
-        <input
-          type="range"
-          id="totalWarfarin"
-          v-model.number="totalWarfarin"
-          min="0"
-          max="70"
-          step="0.5"
-          class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-blue-600"
-        />
-        <div class="flex justify-between text-xs text-gray-500 mt-1">
-          <span>0 mg</span>
-          <span>35 mg</span>
-          <span>70 mg</span>
-        </div>
-      </div>
-
-      <div class="flex items-center justify-center">
-        <button
-          @click="resetForm"
-          class="px-6 py-2 border border-gray-300 text-gray-700 rounded-md hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-gray-500"
-        >
-          Reset
-        </button>
-      </div>
-    </div>
+      </CardContent>
+    </Card>
 
     <Transition name="fade">
-      <div
-        v-if="showResult"
-        class="mt-6 p-4 border-l-4 rounded-r-lg"
-        :class="alertClasses"
-        role="alert"
-      >
-        <div v-html="resultMessage"></div>
-        
-        <!-- Regimen Cards -->
-        <div v-if="foundRegimens.length > 0" class="mt-4">
-          <div class="font-bold mb-4">รูปแบบการจัดยาที่แนะนำ:</div>
-          <div class="space-y-4">
-            <div v-for="(regimen, index) in foundRegimens" 
-                 :key="index"
-                 class="border border-gray-200 rounded-lg p-4 bg-gray-50 hover:bg-gray-100 transition-colors">
-              <h4 class="font-bold text-blue-600 mb-2">
-                Regimen #{{ index + 1 }} : {{ regimen.TWD }} mg/wk ; 
-                ({{ calculatePercentChange(regimen.TWD, totalWarfarin) }}%)
-              </h4>
-              <ul class="list-disc list-inside text-gray-600 space-y-1">
-                <li v-if="regimen.Warfarin_2_mg && availableStrengths[2]">
-                  <strong>Warfarin 2 mg:</strong> {{ regimen.Warfarin_2_mg }}
-                </li>
-                <li v-if="regimen.Warfarin_3_mg && availableStrengths[3]">
-                  <strong>Warfarin 3 mg:</strong> {{ regimen.Warfarin_3_mg }}
-                </li>
-                <li v-if="regimen.Warfarin_5_mg && availableStrengths[5]">
-                  <strong>Warfarin 5 mg:</strong> {{ regimen.Warfarin_5_mg }}
-                </li>
-              </ul>
+      <Alert v-if="showResult" :variant="resultType">
+        <AlertTitle class="flex items-center gap-2">
+          <ShieldAlert v-if="majorBleeding" :size="18" aria-hidden="true" />
+          <AlertTriangle v-else :size="18" aria-hidden="true" />
+          Recommendation
+        </AlertTitle>
+        <AlertDescription><div v-html="resultMessage"></div></AlertDescription>
 
-            </div>
+        <div v-if="foundRegimens.length > 0" class="mt-5 flex flex-col gap-3">
+          <div class="flex items-center justify-between gap-3">
+            <h3 class="font-bold">Suggested tablet regimens</h3>
+            <Badge variant="outline">{{ foundRegimens.length }} options</Badge>
           </div>
+          <Card v-for="(regimen, index) in foundRegimens" :key="`${regimen.TWD}-${index}`" class="bg-card/80">
+            <CardContent class="p-4">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <p class="font-bold text-primary">Regimen {{ index + 1 }} · {{ regimen.TWD }} mg/wk</p>
+                <Badge variant="outline">{{ calculatePercentChange(regimen.TWD, totalWarfarin) }}%</Badge>
+              </div>
+              <ul class="mt-3 grid gap-2 text-sm text-muted-foreground sm:grid-cols-3">
+                <li v-if="regimen.Warfarin_2_mg && availableStrengths[2]"><strong class="text-foreground">2 mg:</strong> {{ regimen.Warfarin_2_mg }}</li>
+                <li v-if="regimen.Warfarin_3_mg && availableStrengths[3]"><strong class="text-foreground">3 mg:</strong> {{ regimen.Warfarin_3_mg }}</li>
+                <li v-if="regimen.Warfarin_5_mg && availableStrengths[5]"><strong class="text-foreground">5 mg:</strong> {{ regimen.Warfarin_5_mg }}</li>
+              </ul>
+            </CardContent>
+          </Card>
         </div>
-      </div>
+      </Alert>
     </Transition>
-
-
   </div>
 </template>
-
-<style scoped>
-/* CSS สำหรับ Transition การแสดงผลลัพธ์ */
-.fade-enter-active,
-.fade-leave-active {
-  transition: opacity 0.5s ease;
-}
-
-.fade-enter-from,
-.fade-leave-to {
-  opacity: 0;
-}
-</style>
